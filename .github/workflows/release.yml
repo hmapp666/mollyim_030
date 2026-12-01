@@ -19,10 +19,68 @@ env:
   HAVE_KEYSTORE: ${{ secrets.SECRET_KEYSTORE != '' }}
 
 jobs:
+  deps:
+    # Workaround: Cloudsmith (Molly's Maven host) answers 402 Payment Required.
+    # Build libsignal and RingRTC from Molly's own source repositories instead.
+    name: Build ${{ matrix.lib }}
+    if: "github.event.base_ref != 'refs/heads/upstream-main'"
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        lib: [libsignal, ringrtc]
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: "${{ env.TAG_REF }}"
+
+      - name: Free up disk space in runner
+        uses: ./.github/actions/disk-cleanup
+
+      - name: Determine required version
+        id: ver
+        run: |
+          if [ "${{ matrix.lib }}" = libsignal ]; then
+            v=$(sed -n 's/^libsignal-client = "\(.*\)"/\1/p' gradle/libs.versions.toml)
+          else
+            v=$(sed -n 's/^signal-ringrtc = "im\.molly:ringrtc-android:\(.*\)"/\1/p' gradle/libs.versions.toml)
+          fi
+          test -n "$v"
+          echo "Required ${{ matrix.lib }} version: $v"
+          echo "version=v$v" >> $GITHUB_OUTPUT
+
+      - uses: actions/checkout@v6
+        with:
+          repository: "mollyim/${{ matrix.lib }}"
+          ref: "${{ steps.ver.outputs.version }}"
+          path: dep
+
+      - name: Build Docker image
+        run: docker build -f Dockerfile.android -t dep-builder .
+        working-directory: dep
+
+      - name: Compile library inside Docker
+        run: |
+          mkdir -p "$RUNNER_TEMP/m2-repository"
+          docker run --rm \
+            -v "$RUNNER_TEMP/m2-repository:/root/.m2/repository" \
+            dep-builder assemble
+
+      - name: Log artifact checksums
+        run: find "$RUNNER_TEMP/m2-repository" -type f \( -name "*.aar" -o -name "*.jar" -o -name "*.module" \) -exec sha256sum '{}' +
+
+      - name: Export Maven repository
+        uses: actions/upload-artifact@v7
+        with:
+          name: "prebuilt-${{ matrix.lib }}"
+          path: "${{ runner.temp }}/m2-repository"
+          if-no-files-found: error
+
   build:
     name: Build
     if: "github.event.base_ref != 'refs/heads/upstream-main'"
     runs-on: ubuntu-24.04
+    needs: deps
 
     steps:
       - uses: actions/checkout@v6
@@ -42,6 +100,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
+
+      - name: Download prebuilt libsignal
+        uses: actions/download-artifact@v4
+        with:
+          name: prebuilt-libsignal
+          path: prebuilts/libsignal
+
+      - name: Download prebuilt RingRTC
+        uses: actions/download-artifact@v4
+        with:
+          name: prebuilt-ringrtc
+          path: prebuilts/ringrtc
+
+      - name: Include prebuilts in Docker build context
+        run: |
+          sed -i '/^prebuilts$/d' .dockerignore
+          find prebuilts -maxdepth 4
 
       - name: Build Docker image
         run: docker compose build
