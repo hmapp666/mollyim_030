@@ -20,7 +20,7 @@ dependencyResolutionManagement {
         includeGroupByRegex("(com\\.(android|google)|androidx?)(\\..*)?")
       }
     }
-    // MOLLY: Prebuilt libraries added via the deps-overlay stage in the Dockerfile
+    // MOLLY: Local Maven repositories for prebuilt dependencies.
     maven {
       url = uri(rootDir.resolve("prebuilts/ringrtc"))
       content {
@@ -29,19 +29,6 @@ dependencyResolutionManagement {
     }
     maven {
       url = uri(rootDir.resolve("prebuilts/libsignal"))
-      content {
-        includeModule("im.molly", "libsignal-client")
-        includeModule("im.molly", "libsignal-android")
-      }
-    }
-    maven {
-      url = uri("https://dl.cloudsmith.io/public/mollyim/ringrtc/maven/")
-      content {
-        includeModule("im.molly", "ringrtc-android")
-      }
-    }
-    maven {
-      url = uri("https://dl.cloudsmith.io/public/mollyim/libsignal/maven/")
       content {
         includeModule("im.molly", "libsignal-client")
         includeModule("im.molly", "libsignal-android")
@@ -95,8 +82,6 @@ include(":app")
 // Core modules
 include(":core:util")
 include(":core:util-jvm")
-include(":core:models")
-include(":core:models-jvm")
 include(":core:network")
 include(":core:ui")
 include(":core:serialization")
@@ -131,6 +116,9 @@ include(":lib:archive")
 include(":lib:ui-components")
 include(":lib:signal-login")
 include(":lib:password-manager")
+include(":lib:storage")
+include(":lib:remote-config")
+include(":lib:locale")
 
 // Feature modules
 include(":feature:app-settings")
@@ -140,9 +128,11 @@ include(":feature:media-send")
 include(":feature:chat-settings")
 include(":feature:media-keyboard")
 include(":feature:media-viewer")
+include(":feature:media-overview")
 
 // Testing/Lint modules
 include(":lintchecks")
 include(":fast-lint")
+include(":screener")
 
 rootProject.name = "Molly"
