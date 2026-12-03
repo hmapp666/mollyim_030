@@ -77,10 +77,27 @@ jobs:
           if-no-files-found: error
 
   build:
-    name: Build
+    name: Build ${{ matrix.title }}
     if: "github.event.base_ref != 'refs/heads/upstream-main'"
     runs-on: ubuntu-24.04
     needs: deps
+    strategy:
+      fail-fast: false
+      matrix:
+        # One app per entry. Never change an existing package_id: Android would treat it as a new, empty app.
+        include:
+          - variant: A
+            package_id: im.molly.app.a
+            title: Molly.A
+            filename: MollyA
+          - variant: B
+            package_id: im.molly.app.b
+            title: Molly.B
+            filename: MollyB
+          - variant: C
+            package_id: im.molly.app.c
+            title: Molly.C
+            filename: MollyC
 
     steps:
       - uses: actions/checkout@v6
@@ -118,6 +135,9 @@ jobs:
           sed -i '/^prebuilts$/d' .dockerignore
           find prebuilts -maxdepth 4
 
+      - name: Apply app icon for variant ${{ matrix.variant }}
+        run: cp -v molly-variants/${{ matrix.variant }}/*.xml app/src/main/res/drawable/
+
       - name: Build Docker image
         run: docker compose build
         working-directory: reproducible-builds
@@ -135,9 +155,9 @@ jobs:
           done
         working-directory: reproducible-builds
         env:
-          APP_TITLE: ${{ vars.CI_APP_TITLE }}
-          APP_FILENAME: ${{ vars.CI_APP_FILENAME }}
-          PACKAGE_ID: ${{ vars.CI_PACKAGE_ID }}
+          APP_TITLE: ${{ matrix.title }}
+          APP_FILENAME: ${{ matrix.filename }}
+          PACKAGE_ID: ${{ matrix.package_id }}
           BUILD_VARIANTS: ${{ vars.CI_BUILD_VARIANTS }}
           FORCE_INTERNAL_USER_FLAG: ${{ vars.CI_FORCE_INTERNAL_USER_FLAG }}
 
@@ -174,14 +194,14 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
-          name: apk
+          name: apk-${{ matrix.variant }}
           path: reproducible-builds/outputs/apk/*/release/*.apk
           if-no-files-found: error
 
       - name: Upload Bundles
         uses: actions/upload-artifact@v7
         with:
-          name: bundle
+          name: bundle-${{ matrix.variant }}
           path: reproducible-builds/outputs/bundle/*Release/*.aab
           if-no-files-found: error
 
@@ -226,6 +246,9 @@ jobs:
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
+        with:
+          pattern: apk-*
+          path: apk
 
       - name: Check version for upgrade compatibility
         run: |
@@ -233,7 +256,7 @@ jobs:
           gh release list --exclude-drafts --limit 10
           gh release download --pattern '*.apk' --dir latest || exit 0
           latest_apks=(latest/*.apk)
-          build_apks=(apk/*/release/*.apk)
+          build_apks=($(find apk -name '*.apk' | sort))
           aapt=($ANDROID_HOME/build-tools/*/aapt)
           version_code() {
             $aapt d badging "$1" | gawk 'match($0, /^package:.*versionCode=.([0-9]+)/, v) {print v[1]}'
@@ -251,6 +274,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload APKs to GitHub release
-        run: gh release upload "$TAG_REF" ./apk/*/release/*.apk --clobber
+        run: find apk -name '*.apk' -print0 | xargs -0 gh release upload "$TAG_REF" --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.PUBLISH_PAT || secrets.GITHUB_TOKEN }}
