@@ -11,7 +11,7 @@ on:
         type: string
 
 permissions:
-  contents: read # to fetch code (actions/checkout)
+  contents: write # to create the release draft
 
 env:
   TAG_REF: "${{ inputs.version || github.ref_name }}"
