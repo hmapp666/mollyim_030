@@ -158,7 +158,7 @@ jobs:
           APP_TITLE: ${{ matrix.title }}
           APP_FILENAME: ${{ matrix.filename }}
           PACKAGE_ID: ${{ matrix.package_id }}
-          BUILD_VARIANTS: ${{ vars.CI_BUILD_VARIANTS }}
+          BUILD_VARIANTS: prodStore
           FORCE_INTERNAL_USER_FLAG: ${{ vars.CI_FORCE_INTERNAL_USER_FLAG }}
 
       - name: Extract signing keys
@@ -191,11 +191,21 @@ jobs:
         run: find outputs \( -name "*.aab" -o -name "*.apk" \) -exec sha256sum '{}' +
         working-directory: reproducible-builds
 
+      - name: Name APK after the app
+        run: |
+          mapfile -t apks < <(find reproducible-builds/outputs/apk -name '*.apk')
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one APK, found ${#apks[@]}: ${apks[*]}"
+            exit 1
+          fi
+          mkdir -p named
+          cp -v "${apks[0]}" "named/${{ matrix.title }}-${TAG_REF#v}.apk"
+
       - name: Upload APKs
         uses: actions/upload-artifact@v7
         with:
           name: apk-${{ matrix.variant }}
-          path: reproducible-builds/outputs/apk/*/release/*.apk
+          path: named/*.apk
           if-no-files-found: error
 
       - name: Upload Bundles
@@ -274,6 +284,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload APKs to GitHub release
-        run: find apk -name '*.apk' -print0 | xargs -0 gh release upload "$TAG_REF" --clobber
+        run: |
+          for f in $(find apk -name '*.apk' | sort); do
+            gh release upload "$TAG_REF" "$f" --clobber
+          done
         env:
           GITHUB_TOKEN: ${{ secrets.PUBLISH_PAT || secrets.GITHUB_TOKEN }}
