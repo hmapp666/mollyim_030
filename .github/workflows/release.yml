@@ -55,16 +55,16 @@ jobs:
           ref: "${{ steps.ver.outputs.version }}"
           path: dep
 
-      - name: Build Docker image
-        run: docker build -f Dockerfile.android -t dep-builder .
-        working-directory: dep
-
-      - name: Compile library inside Docker
+      - name: Build library and export Maven repository
+        # BUILDKIT_SYNTAX: use the current Dockerfile frontend (needed for COPY --exclude)
         run: |
-          mkdir -p "$RUNNER_TEMP/m2-repository"
-          docker run --rm \
-            -v "$RUNNER_TEMP/m2-repository:/root/.m2/repository" \
-            dep-builder assemble
+          docker buildx build \
+            --build-arg BUILDKIT_SYNTAX=docker/dockerfile:1 \
+            -f Dockerfile.android \
+            --target artifacts \
+            --output "type=local,dest=$RUNNER_TEMP/m2-repository" \
+            .
+        working-directory: dep
 
       - name: Log artifact checksums
         run: find "$RUNNER_TEMP/m2-repository" -type f \( -name "*.aar" -o -name "*.jar" -o -name "*.module" \) -exec sha256sum '{}' +
